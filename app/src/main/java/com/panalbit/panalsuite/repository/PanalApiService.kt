@@ -1,14 +1,15 @@
 package com.panalbit.panalsuite.repository
 
 /**
- * Punto de acceso a la API de PanalSuite.
+ * Datos de demostración para el acceso rápido.
  *
- * En este MVP académico el servicio corre dentro del teléfono: cada operación
- * simula la latencia de una llamada real y responde en el mismo formato JSON
- * que usaría el backend REST. Gracias a eso, la capa de datos y las pantallas
- * no tienen que cambiar cuando se conecte el servicio de verdad.
+ * La app ya no usa esta clase para leer ni escribir tickets o usuarios: esas
+ * operaciones siempre pasan por PanalRemoteApi y el backend Spring Boot. Aquí
+ * solo viven las cuentas de ejemplo que la pantalla de login usa para rellenar
+ * el formulario, y el resto del servicio simulado queda como referencia del
+ * contrato JSON original.
  *
- * Solo el repositorio usa esta clase: las pantallas nunca la conocen.
+ * Las pantallas nunca usan esta clase directamente.
  */
 
 import com.panalbit.panalsuite.model.ChangeEntry

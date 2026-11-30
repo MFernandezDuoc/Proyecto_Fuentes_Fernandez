@@ -4,12 +4,13 @@ package com.panalbit.panalsuite.repository
  * Repositorio único de PanalSuite.
  *
  * Es el intermediario entre las pantallas y los datos:
- *  - le pide la información a PanalApiService, la capa de acceso a la API, y
- *  - la guarda en LocalStore, el almacenamiento local del teléfono.
+ *  - le pide la información al microservicio Spring Boot (PanalRemoteApi), y
+ *  - guarda una copia en LocalStore, el almacenamiento local del teléfono.
  *
- * La estrategia es "primero lo local": si ya hay datos guardados se muestran de
- * inmediato, y solo se vuelve a consultar la API cuando se pide refrescar. Así la
- * aplicación funciona igual con o sin conexión.
+ * El microservicio y MySQL de Laragon son la fuente de verdad. Las lecturas
+ * siempre intentan refrescarse desde el servidor; la caché local sólo se usa
+ * como respaldo cuando la red falla. Las escrituras no se simulan: si el
+ * backend está apagado, la operación falla con un mensaje claro.
  *
  * Los ViewModel son los únicos que usan esta clase; las pantallas nunca la ven.
  */
@@ -23,11 +24,30 @@ import com.panalbit.panalsuite.model.TicketPriority
 import com.panalbit.panalsuite.model.TicketStatus
 import com.panalbit.panalsuite.model.User
 import com.panalbit.panalsuite.model.UserRole
+import kotlinx.coroutines.CancellationException
 
 object PanalSuiteRepository {
 
+    private const val CONNECTION_ERROR =
+        "No se pudo conectar con el backend. Verifica que esté encendido " +
+            "(run-backend.cmd) y que la URL en app/build.gradle.kts sea correcta."
+
+    /**
+     * Ejecuta la llamada remota y convierte los errores de red en un Result
+     * fallido. Las respuestas con success=false no son excepciones: viajan como
+     * JSON y se procesan igual que antes.
+     */
+    private suspend fun remoteRequest(block: suspend () -> String): Result<ApiEnvelope> = try {
+        Result.success(block().asApiEnvelope())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(IllegalStateException(CONNECTION_ERROR, e))
+    }
+
     suspend fun login(username: String, password: String): Result<AuthSession> {
-        val envelope = PanalApiService.login(username, password).asApiEnvelope()
+        val envelope = remoteRequest { PanalRemoteApi.login(username, password) }
+            .getOrElse { return Result.failure(it) }
         val data = envelope.dataObject
 
         if (!envelope.success || data == null) {
@@ -61,12 +81,29 @@ object PanalSuiteRepository {
         LocalStore.saveSession(null)
     }
 
-    suspend fun loadTickets(forceRefresh: Boolean = false): Result<List<Ticket>> {
-        if (!forceRefresh) {
-            val cached = LocalStore.loadTickets()
-            if (cached.isNotEmpty()) return Result.success(cached)
+    /**
+     * Refresca los tickets desde el backend. Si la llamada falla y existe una
+     * copia local, la devuelve para que la app siga usable sin conexión.
+     * [onSource] recibe true cuando la lista mostrada viene de la caché.
+     */
+    suspend fun loadTickets(
+        forceRefresh: Boolean = false,
+        onSource: ((fromCache: Boolean) -> Unit)? = null
+    ): Result<List<Ticket>> {
+        val cached = LocalStore.loadTickets()
+        val result = fetchAndCacheTickets()
+
+        if (result.isSuccess) {
+            onSource?.invoke(false)
+            return result
         }
-        return fetchAndCacheTickets()
+
+        if (!forceRefresh && cached.isNotEmpty()) {
+            onSource?.invoke(true)
+            return Result.success(cached)
+        }
+
+        return result
     }
 
     suspend fun createTicket(
@@ -78,24 +115,26 @@ object PanalSuiteRepository {
         branch: String,
         description: String
     ): Result<Ticket> {
-        val envelope = PanalApiService.createTicket(
-            requesterName = requesterName,
-            title = title,
-            type = type,
-            category = category,
-            priority = priority,
-            branch = branch,
-            description = description
-        ).asApiEnvelope()
+        val envelope = remoteRequest {
+            PanalRemoteApi.createTicket(
+                requesterName = requesterName,
+                title = title,
+                type = type,
+                category = category,
+                priority = priority.name,
+                branch = branch,
+                description = description
+            )
+        }.getOrElse { return Result.failure(it) }
 
         val data = envelope.dataObject
         if (!envelope.success || data == null) {
             return Result.failure(IllegalStateException(envelope.message ?: "No se pudo crear la solicitud"))
         }
 
-        return refreshLocalTickets().map { tickets ->
-            tickets.firstOrNull { it.id == data.optString("id") } ?: ticketFromJson(data)
-        }
+        val created = ticketFromJson(data)
+        cacheTicket(created)
+        return Result.success(created)
     }
 
     suspend fun changeStatus(
@@ -103,21 +142,30 @@ object PanalSuiteRepository {
         newStatus: TicketStatus,
         changedBy: String
     ): Result<Ticket> {
-        val envelope = PanalApiService.updateTicketStatus(ticketId, newStatus, changedBy).asApiEnvelope()
+        val envelope = remoteRequest {
+            PanalRemoteApi.updateTicketStatus(ticketId, newStatus.name, changedBy)
+        }.getOrElse { return Result.failure(it) }
+
         if (!envelope.success) {
             return Result.failure(IllegalStateException(envelope.message ?: "No se pudo cambiar el estado"))
         }
 
-        return refreshLocalTickets().map { tickets ->
-            tickets.firstOrNull { it.id == ticketId }
-                ?: throw IllegalStateException("El ticket ya no existe")
+        val data = envelope.dataObject
+        if (data == null) {
+            return Result.failure(IllegalStateException("El servidor no devolvió el ticket actualizado"))
         }
+
+        val updated = ticketFromJson(data)
+        cacheTicket(updated)
+        return Result.success(updated)
     }
 
     suspend fun addComment(ticketId: String, authorName: String, content: String): Result<Comment> {
-        val envelope = PanalApiService.addComment(ticketId, authorName, content).asApiEnvelope()
-        val data = envelope.dataObject
+        val envelope = remoteRequest {
+            PanalRemoteApi.addComment(ticketId, authorName, content)
+        }.getOrElse { return Result.failure(it) }
 
+        val data = envelope.dataObject
         if (!envelope.success || data == null) {
             return Result.failure(IllegalStateException(envelope.message ?: "No se pudo guardar el comentario"))
         }
@@ -131,9 +179,11 @@ object PanalSuiteRepository {
         description: String,
         location: String?
     ): Result<Evidence> {
-        val envelope = PanalApiService.addEvidence(ticketId, description, location).asApiEnvelope()
-        val data = envelope.dataObject
+        val envelope = remoteRequest {
+            PanalRemoteApi.addEvidence(ticketId, description, location)
+        }.getOrElse { return Result.failure(it) }
 
+        val data = envelope.dataObject
         if (!envelope.success || data == null) {
             return Result.failure(IllegalStateException(envelope.message ?: "No se pudo guardar la evidencia"))
         }
@@ -142,23 +192,28 @@ object PanalSuiteRepository {
         return Result.success(evidenceFromJson(data))
     }
 
-    suspend fun loadUsers(forceRefresh: Boolean = false): Result<List<User>> {
-        if (!forceRefresh) {
-            val cached = LocalStore.loadUsers()
-            if (cached.isNotEmpty()) return Result.success(cached)
+    /**
+     * Refresca los usuarios desde el backend y usa la caché sólo si la red
+     * falla, igual que [loadTickets].
+     */
+    suspend fun loadUsers(
+        forceRefresh: Boolean = false,
+        onSource: ((fromCache: Boolean) -> Unit)? = null
+    ): Result<List<User>> {
+        val cached = LocalStore.loadUsers()
+        val result = fetchAndCacheUsers()
+
+        if (result.isSuccess) {
+            onSource?.invoke(false)
+            return result
         }
 
-        val envelope = PanalApiService.fetchUsers().asApiEnvelope()
-        val array = envelope.dataArray
-        if (!envelope.success || array == null) {
-            return Result.failure(IllegalStateException(envelope.message ?: "No se pudo cargar la lista de usuarios"))
+        if (!forceRefresh && cached.isNotEmpty()) {
+            onSource?.invoke(true)
+            return Result.success(cached)
         }
 
-        val users = (0 until array.length()).mapNotNull { index ->
-            array.optJSONObject(index)?.let { userFromJson(it) }
-        }
-        LocalStore.saveUsers(users)
-        return Result.success(users)
+        return result
     }
 
     suspend fun createUser(
@@ -167,27 +222,33 @@ object PanalSuiteRepository {
         email: String,
         role: UserRole
     ): Result<User> {
-        val envelope = PanalApiService.createUser(fullName, username, email, role).asApiEnvelope()
-        val data = envelope.dataObject
+        val envelope = remoteRequest {
+            PanalRemoteApi.createUser(fullName, username, email, role.name)
+        }.getOrElse { return Result.failure(it) }
 
+        val data = envelope.dataObject
         if (!envelope.success || data == null) {
             return Result.failure(IllegalStateException(envelope.message ?: "No se pudo crear el usuario"))
         }
 
-        refreshLocalUsers()
-        return Result.success(userFromJson(data))
+        val created = userFromJson(data)
+        cacheUser(created)
+        return Result.success(created)
     }
 
     suspend fun setUserActive(userId: String, isActive: Boolean): Result<User> {
-        val envelope = PanalApiService.setUserActive(userId, isActive).asApiEnvelope()
-        val data = envelope.dataObject
+        val envelope = remoteRequest {
+            PanalRemoteApi.setUserActive(userId, isActive)
+        }.getOrElse { return Result.failure(it) }
 
+        val data = envelope.dataObject
         if (!envelope.success || data == null) {
             return Result.failure(IllegalStateException(envelope.message ?: "No se pudo actualizar el usuario"))
         }
 
-        refreshLocalUsers()
-        return Result.success(userFromJson(data))
+        val updated = userFromJson(data)
+        cacheUser(updated)
+        return Result.success(updated)
     }
 
     fun dashboardStats(): DashboardStats {
@@ -216,7 +277,8 @@ object PanalSuiteRepository {
     }
 
     private suspend fun fetchAndCacheTickets(): Result<List<Ticket>> {
-        val envelope = PanalApiService.fetchTickets().asApiEnvelope()
+        val envelope = remoteRequest { PanalRemoteApi.fetchTickets() }
+            .getOrElse { return Result.failure(it) }
         val array = envelope.dataArray
 
         if (!envelope.success || array == null) {
@@ -230,9 +292,43 @@ object PanalSuiteRepository {
         return Result.success(tickets)
     }
 
+    private suspend fun fetchAndCacheUsers(): Result<List<User>> {
+        val envelope = remoteRequest { PanalRemoteApi.fetchUsers() }
+            .getOrElse { return Result.failure(it) }
+        val array = envelope.dataArray
+
+        if (!envelope.success || array == null) {
+            return Result.failure(IllegalStateException(envelope.message ?: "No se pudo cargar la lista de usuarios"))
+        }
+
+        val users = (0 until array.length()).mapNotNull { index ->
+            array.optJSONObject(index)?.let { userFromJson(it) }
+        }
+        LocalStore.saveUsers(users)
+        return Result.success(users)
+    }
+
     private suspend fun refreshLocalTickets(): Result<List<Ticket>> = fetchAndCacheTickets()
 
-    private suspend fun refreshLocalUsers() {
-        loadUsers(forceRefresh = true)
+    private fun cacheTicket(ticket: Ticket) {
+        val tickets = LocalStore.loadTickets().toMutableList()
+        val index = tickets.indexOfFirst { it.id == ticket.id }
+        if (index >= 0) {
+            tickets[index] = ticket
+        } else {
+            tickets.add(0, ticket)
+        }
+        LocalStore.saveTickets(tickets)
+    }
+
+    private fun cacheUser(user: User) {
+        val users = LocalStore.loadUsers().toMutableList()
+        val index = users.indexOfFirst { it.id == user.id }
+        if (index >= 0) {
+            users[index] = user
+        } else {
+            users.add(user)
+        }
+        LocalStore.saveUsers(users)
     }
 }
