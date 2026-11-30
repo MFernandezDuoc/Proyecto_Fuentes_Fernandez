@@ -53,6 +53,7 @@ import com.panalbit.panalsuite.model.UserRole
 import com.panalbit.panalsuite.ui.components.EmptyState
 import com.panalbit.panalsuite.ui.components.ErrorBanner
 import com.panalbit.panalsuite.ui.components.LoadingState
+import com.panalbit.panalsuite.ui.components.OfflineNotice
 import com.panalbit.panalsuite.ui.components.RoleChip
 import com.panalbit.panalsuite.ui.components.SelectableChip
 import com.panalbit.panalsuite.ui.components.roleColor
@@ -142,6 +143,8 @@ fun AdminContent(
                 onRetry = onRefresh,
                 onDismiss = onDismissError
             )
+
+            OfflineNotice(visible = state.isOffline, onRetry = onRefresh)
 
             Text(
                 text = "${state.activeCount} activo(s) - ${state.inactiveCount} desactivado(s)",

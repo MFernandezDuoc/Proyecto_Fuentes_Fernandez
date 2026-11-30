@@ -10,7 +10,9 @@ data class DashboardUiState(
     val stats: DashboardStats = DashboardStats(),
     val currentUserName: String = "",
     val isLoading: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    /** true cuando los indicadores se calcularon con la caché local. */
+    val isOffline: Boolean = false
 ) {
 
     val hasData: Boolean

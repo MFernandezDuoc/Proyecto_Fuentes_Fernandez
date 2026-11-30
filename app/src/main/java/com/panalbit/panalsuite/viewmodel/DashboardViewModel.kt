@@ -29,18 +29,21 @@ class DashboardViewModel : ViewModel() {
         )
 
         viewModelScope.launch {
-            val result = PanalSuiteRepository.loadTickets(forceRefresh)
+            var fromCache = false
+            val result = PanalSuiteRepository.loadTickets(forceRefresh) { fromCache = it }
 
             _uiState.value = result.fold(
                 onSuccess = {
                     _uiState.value.copy(
                         stats = PanalSuiteRepository.dashboardStats(),
-                        isLoading = false
+                        isLoading = false,
+                        isOffline = fromCache
                     )
                 },
                 onFailure = { error ->
                     _uiState.value.copy(
                         isLoading = false,
+                        isOffline = false,
                         errorMessage = error.message ?: "No se pudieron calcular los indicadores"
                     )
                 }

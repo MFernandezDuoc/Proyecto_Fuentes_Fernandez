@@ -43,6 +43,7 @@ import com.panalbit.panalsuite.model.DashboardStats
 import com.panalbit.panalsuite.ui.components.ErrorBanner
 import com.panalbit.panalsuite.ui.components.KpiCard
 import com.panalbit.panalsuite.ui.components.LoadingState
+import com.panalbit.panalsuite.ui.components.OfflineNotice
 import com.panalbit.panalsuite.ui.components.SectionTitle
 import com.panalbit.panalsuite.ui.components.WorkloadBar
 import com.panalbit.panalsuite.ui.theme.PanalSuiteTheme
@@ -98,6 +99,8 @@ fun DashboardContent(
         ) {
 
             ErrorBanner(message = state.errorMessage.orEmpty(), onRetry = onRefresh)
+
+            OfflineNotice(visible = state.isOffline, onRetry = onRefresh)
 
             Text(
                 text = "Resumen para ${state.currentUserName.ifBlank { "la jefatura" }}",

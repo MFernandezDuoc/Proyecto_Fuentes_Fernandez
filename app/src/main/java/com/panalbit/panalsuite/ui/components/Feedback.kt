@@ -121,6 +121,54 @@ fun ErrorBanner(
 }
 
 @Composable
+fun OfflineNotice(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    message: String = "Mostrando datos guardados en el teléfono. No se pudo conectar con el servidor.",
+    onRetry: (() -> Unit)? = null
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn() + expandVertically(),
+        exit = fadeOut() + shrinkVertically(),
+        modifier = modifier
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.weight(1f)
+                )
+
+                if (onRetry != null) {
+                    TextButton(onClick = onRetry) {
+                        Text("Reconectar")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun EmptyState(
     icon: ImageVector,
     title: String,

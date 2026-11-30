@@ -13,6 +13,8 @@ data class AdminUiState(
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
     val feedbackMessage: String? = null,
+    /** true cuando la lista de usuarios viene de la caché local. */
+    val isOffline: Boolean = false,
 
     val showForm: Boolean = false,
     val fullName: String = "",

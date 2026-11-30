@@ -28,12 +28,23 @@ class AdminViewModel : ViewModel() {
         )
 
         viewModelScope.launch {
-            val result = PanalSuiteRepository.loadUsers(forceRefresh)
+            var fromCache = false
+            val result = PanalSuiteRepository.loadUsers(forceRefresh) { fromCache = it }
 
             _uiState.value = result.fold(
-                onSuccess = { users -> _uiState.value.copy(users = users, isLoading = false) },
+                onSuccess = { users ->
+                    _uiState.value.copy(
+                        users = users,
+                        isLoading = false,
+                        isOffline = fromCache
+                    )
+                },
                 onFailure = { error ->
-                    _uiState.value.copy(isLoading = false, errorMessage = error.message ?: "No se pudo cargar los usuarios")
+                    _uiState.value.copy(
+                        isLoading = false,
+                        isOffline = false,
+                        errorMessage = error.message ?: "No se pudo cargar los usuarios"
+                    )
                 }
             )
         }
