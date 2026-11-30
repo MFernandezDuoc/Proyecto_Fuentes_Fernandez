@@ -69,8 +69,8 @@ La app intenta siempre hablar con el microservicio y MySQL de Laragon:
 
 ```mermaid
 flowchart LR
-    A[App Android\nKotlin + Compose + MVVM] -->|Retrofit / HTTP| B[Microservicio Spring Boot\n:8080 /api]
-    B -->|JDBC / JPA| C[(MySQL de Laragon\npuerto 3306)]
+    A[App Android<br/>Kotlin + Compose + MVVM] -->|Retrofit / HTTP| B[Microservicio Spring Boot<br/>:8080 /api]
+    B -->|JDBC / JPA| C[(MySQL de Laragon<br/>puerto 3306)]
     A -->|cache| D[(LocalStore en el teléfono)]
     A -.si falla la red.-> D
 ```
@@ -146,7 +146,7 @@ Formato de respuesta: `{ "success": true, "data": ... }` o `{ "success": false, 
 > java -version   # debe mostrar 21.x
 > ```
 >
-> El `mvnw.cmd` del backend ya intenta detectar automáticamente `C:\Program Files\Java\jdk-21`, pero Android Studio también necesita `JAVA_HOME` para Gradle.
+> El `mvnw.cmd` del backend ya intenta detectar automáticamente `C:\Program Files\Java\jdk-21`. Para compilar desde la terminal (`gradlew`) también necesitas `JAVA_HOME`; en Android Studio revisa **Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK** y selecciona el JDK 21.
 
 ### 2. Preparar la base de datos
 
@@ -156,9 +156,11 @@ Tienes dos opciones:
 
 1. Abre una terminal en `backend/panalsuite-service`.
 2. Ejecuta `setup-db.cmd`.
-3. Escribe la contraseña de `root` de tu MySQL de Laragon.
+3. Escribe la contraseña de `root` de tu MySQL de Laragon (si no tiene contraseña, presiona **Enter**).
 
 Eso crea la base `panalsuite` y el usuario `panalsuite` / contraseña `panalsuite`. Las tablas las crea Spring Boot automáticamente la primera vez que arranca, y se cargan 5 usuarios y 10 tickets de ejemplo.
+
+> Los scripts usan la ruta típica `C:\laragon\bin\mysql\mysql-8.4.3-winx64\bin\mysql.exe`. Si tu Laragon trae otra versión de MySQL, ajusta esa ruta en `setup-db.cmd`, `hydrate-db.cmd` y en los comandos de este README, o agrega la carpeta `bin` de tu MySQL al `PATH`.
 
 **Opción B — phpMyAdmin:**
 
@@ -174,32 +176,7 @@ $mysql = "C:\laragon\bin\mysql\mysql-8.4.3-winx64\bin\mysql.exe"
 & $mysql -h localhost -P 3306 -u panalsuite -ppanalsuite -e "SHOW TABLES FROM panalsuite; SELECT COUNT(*) FROM panalsuite.tickets; SELECT COUNT(*) FROM panalsuite.app_users;"
 ```
 
-Deben aparecer las tablas `app_users`, `tickets`, `ticket_comments`, `ticket_evidences` y `ticket_history`. Si la base está vacía, arranca el backend una vez (paso 4) para que Hibernate cree las tablas y `DataSeeder` cargue los 5 usuarios y 10 tickets de ejemplo.
-
-### 2.5 Hidratar la base de datos (datos aleatorios)
-
-Si quieres que las tablas se vean más pobladas para la demo, ejecuta desde `backend/panalsuite-service`:
-
-```powershell
-.\hydrate-db.cmd
-```
-
-Por defecto agrega **100 tickets y 20 usuarios** aleatorios, con comentarios, evidencias e historial de cambios distribuidos al azar. También acepta cantidades personalizadas:
-
-```powershell
-.\hydrate-db.cmd 60 12   # 60 tickets y 12 usuarios
-```
-
-El script es **idempotente**: los registros que crea llevan el prefijo `HYD-`, por lo que al volver a ejecutarlo reemplaza los anteriores en vez de duplicarlos. Los 5 usuarios y 10 tickets originales (`U-…`, `C-…`) no se tocan.
-
-También puedes pegar `hydrate-db.sql` en phpMyAdmin. Si lo haces ahí, ajusta al inicio:
-
-```sql
-SET @hyd_tickets = 60;
-SET @hyd_users = 12;
-```
-
-Las credenciales del script se toman de `PANALSUIT_DB_HOST`, `PANALSUIT_DB_PORT`, `PANALSUIT_DB_USER` y `PANALSUIT_DB_PASSWORD` (por defecto `localhost:3306` y `panalsuite/panalsuite`).
+Deben aparecer las tablas `app_users`, `tickets`, `ticket_comments`, `ticket_evidences` y `ticket_history`. Si recién creaste la base, el `SELECT` fallará porque las tablas aún no existen: es normal. Arranca el backend una vez (paso 4) para que Hibernate las cree y `DataSeeder` cargue los 5 usuarios y 10 tickets de ejemplo; después repite la comprobación.
 
 ### 3. Configurar credenciales del backend
 
@@ -215,7 +192,7 @@ También puedes editar directamente `backend/panalsuite-service/src/main/resourc
 
 ### 4. Arrancar el microservicio
 
-Con Laragon/MySQL encendido y `JAVA_HOME` apuntando a JDK 21:
+Con Laragon/MySQL encendido. El wrapper busca JDK 21 automáticamente en `C:\Program Files\Java\jdk-21`; si tu JDK está en otra ruta, define `JAVA_HOME` antes de arrancar.
 
 ```powershell
 cd backend\panalsuite-service
@@ -236,7 +213,36 @@ Debe responder con `"success": true` y los conteos reales, por ejemplo:
 {"success":true,"data":{"status":"UP","tickets":10,"users":5}}
 ```
 
+> Los conteos cambian si ejecutaste `hydrate-db.cmd` (por ejemplo `tickets: 110`, `users: 25`).
+
 Si el puerto 8080 está ocupado, cambia `server.port` en `application.properties` y actualiza `BACKEND_BASE_URL` en `app/build.gradle.kts`.
+
+### 4.5 Hidratar la base de datos (opcional)
+
+> Ejecuta esto **después** del paso 4, cuando el backend ya arrancó al menos una vez y Hibernate creó las tablas.
+
+Si quieres que las tablas se vean más pobladas para la demo, ejecuta desde `backend/panalsuite-service`:
+
+```powershell
+.\hydrate-db.cmd
+```
+
+Por defecto agrega **100 tickets y 20 usuarios** aleatorios, con comentarios, evidencias e historial de cambios distribuidos al azar. También acepta cantidades personalizadas:
+
+```powershell
+.\hydrate-db.cmd 60 12   # 60 tickets y 12 usuarios
+```
+
+El script es **idempotente**: los registros que crea llevan el prefijo `HYD-`, por lo que al volver a ejecutarlo reemplaza los anteriores en vez de duplicarlos. Los 5 usuarios y 10 tickets originales (`U-…`, `C-…`) no se tocan.
+
+También puedes pegar `hydrate-db.sql` en phpMyAdmin; sin cambios usa los valores por defecto (100 tickets y 20 usuarios). Si quieres otras cantidades, agrega estas líneas al inicio del archivo (antes del `CALL` final):
+
+```sql
+SET @hyd_tickets = 60;
+SET @hyd_users = 12;
+```
+
+Las credenciales del script se toman de `PANALSUIT_DB_HOST`, `PANALSUIT_DB_PORT`, `PANALSUIT_DB_USER` y `PANALSUIT_DB_PASSWORD` (por defecto `localhost:3306` y `panalsuite/panalsuite`).
 
 ### 5. Conectar la app
 
@@ -282,6 +288,7 @@ La bandeja consulta el backend cada vez que se abre. Si ya tenías una versión 
 |---|---|---|
 | `No se pudo conectar con el backend` en la app | Backend apagado, IP/URL incorrecta o firewall | Arranca `run-backend.cmd`, abre `/api/health`; en emulador usa `10.0.2.2` |
 | `Access denied for user 'panalsuite'` | Credenciales o base inexistentes | Ejecuta `setup-db.cmd` o ajusta `PANALSUIT_DB_URL`, `PANALSUIT_DB_USER`, `PANALSUIT_DB_PASSWORD` |
+| `Access denied` aunque la base existe | El usuario `panalsuite` ya existía con otra contraseña | Ejecuta `ALTER USER 'panalsuite'@'localhost' IDENTIFIED BY 'panalsuite';` como `root` y vuelve a arrancar |
 | `JAVA_HOME is not set` o `run-backend.cmd` se cierra | `java` del PATH roto o falta JDK 21 | Define `JAVA_HOME=C:\Program Files\Java\jdk-21` y agrega `%JAVA_HOME%\bin` al PATH |
 | La app sigue mostrando datos de demostración | Caché vieja de una versión anterior | Pulsa refrescar; si persiste, borra los datos de la app o desinstálala |
 | `/api/health` responde `tickets: 0` | Tablas recién creadas y sin seed | Reinicia el backend para que `DataSeeder` cargue los datos, o ejecuta `hydrate-db.cmd` |

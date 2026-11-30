@@ -25,19 +25,19 @@ if "%TICKETS%"=="" set "TICKETS=100"
 set "USERS=%~2"
 if "%USERS%"=="" set "USERS=20"
 
-set "TMP=%TEMP%\panalsuite-hydrate-%RANDOM%.sql"
-> "%TMP%" (
+set "HYDSQL=%TEMP%\panalsuite-hydrate-%RANDOM%.sql"
+> "%HYDSQL%" (
     echo SET @hyd_tickets = %TICKETS%;
     echo SET @hyd_users = %USERS%;
     type "%~dp0hydrate-db.sql"
 )
 
-echo Hidrando %DBNAME% con %TICKETS% tickets y %USERS% usuarios...
-"%MYSQL%" -h %DBHOST% -P %DBPORT% -u %DBUSER% -p%DBPASS% %DBNAME% < "%TMP%"
+echo Hidratando %DBNAME% con %TICKETS% tickets y %USERS% usuarios...
+"%MYSQL%" -h %DBHOST% -P %DBPORT% -u %DBUSER% -p%DBPASS% %DBNAME% < "%HYDSQL%"
 if errorlevel 1 (
     echo ERROR: no se pudo hidratar. Revisa host, puerto, usuario y contraseña.
 ) else (
     echo Base de datos hidratada correctamente.
 )
-del "%TMP%" >nul 2>&1
+del "%HYDSQL%" >nul 2>&1
 echo.
