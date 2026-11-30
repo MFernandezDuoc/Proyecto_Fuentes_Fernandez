@@ -16,12 +16,20 @@ import com.panalbit.panalsuite.model.UserRole
 
 data class InboxUiState(
     val tickets: List<Ticket> = emptyList(),
+    /** Filtro que ya se aplicó a la lista visible. */
     val filter: TicketFilter = TicketFilter(),
+    /** Selección actual de la interfaz; se copia a [filter] al tocar "Aplicar filtros". */
+    val draftFilter: TicketFilter = TicketFilter(),
     val currentUserName: String = "",
     val currentUserRole: UserRole = UserRole.SOLICITANTE,
     val isLoading: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    /** true cuando la lista que se muestra viene de la caché local y no del servidor. */
+    val isOffline: Boolean = false
 ) {
+
+    val hasPendingFilterChanges: Boolean
+        get() = draftFilter != filter
 
     private val ticketsForRole: List<Ticket>
         get() = when (currentUserRole) {

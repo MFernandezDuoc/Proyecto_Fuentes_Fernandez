@@ -10,19 +10,22 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -54,6 +57,7 @@ import com.panalbit.panalsuite.model.UserRole
 import com.panalbit.panalsuite.ui.components.EmptyState
 import com.panalbit.panalsuite.ui.components.ErrorBanner
 import com.panalbit.panalsuite.ui.components.LoadingState
+import com.panalbit.panalsuite.ui.components.OfflineNotice
 import com.panalbit.panalsuite.ui.components.SelectableChip
 import com.panalbit.panalsuite.ui.components.TicketCard
 import com.panalbit.panalsuite.ui.components.priorityChipColors
@@ -79,6 +83,7 @@ fun InboxScreen(
         onSearchChange = { viewModel.onSearchChange(it) },
         onStatusToggle = { viewModel.toggleStatusFilter(it) },
         onPriorityToggle = { viewModel.togglePriorityFilter(it) },
+        onApplyFilters = { viewModel.applyFilters() },
         onClearFilters = { viewModel.clearFilters() },
         onRefresh = { viewModel.refresh() },
         onDismissError = { viewModel.dismissError() },
@@ -94,6 +99,7 @@ fun InboxContent(
     onSearchChange: (String) -> Unit,
     onStatusToggle: (TicketStatus) -> Unit,
     onPriorityToggle: (TicketPriority) -> Unit,
+    onApplyFilters: () -> Unit,
     onClearFilters: () -> Unit,
     onRefresh: () -> Unit,
     onDismissError: () -> Unit,
@@ -159,6 +165,11 @@ fun InboxContent(
                     onDismiss = onDismissError
                 )
 
+                OfflineNotice(
+                    visible = state.isOffline,
+                    onRetry = onRefresh
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -184,12 +195,12 @@ fun InboxContent(
                 }
 
                 OutlinedTextField(
-                    value = state.filter.searchQuery,
+                    value = state.draftFilter.searchQuery,
                     onValueChange = onSearchChange,
                     placeholder = { Text(InboxUiState.SEARCH_HINT, maxLines = 1) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = {
-                        if (state.filter.searchQuery.isNotEmpty()) {
+                        if (state.draftFilter.searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchChange("") }) {
                                 Icon(Icons.Default.Close, contentDescription = "Limpiar busqueda")
                             }
@@ -201,10 +212,20 @@ fun InboxContent(
 
                 FilterRow(
                     title = "Estado",
-                    selected = state.filter,
+                    selected = state.draftFilter,
                     onStatusToggle = onStatusToggle,
                     onPriorityToggle = onPriorityToggle
                 )
+
+                Button(
+                    onClick = onApplyFilters,
+                    enabled = state.hasPendingFilterChanges,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.FilterAlt, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Aplicar filtros")
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -217,7 +238,7 @@ fun InboxContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    if (state.filter.activeCount > 0) {
+                    if (state.draftFilter.activeCount > 0) {
                         TextButton(onClick = onClearFilters) {
                             Text("Limpiar filtros")
                         }
@@ -397,6 +418,7 @@ private fun InboxContentPreview() {
             onSearchChange = {},
             onStatusToggle = {},
             onPriorityToggle = {},
+            onApplyFilters = {},
             onClearFilters = {},
             onRefresh = {},
             onDismissError = {},

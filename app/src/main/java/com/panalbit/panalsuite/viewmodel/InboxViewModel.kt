@@ -6,6 +6,7 @@ package com.panalbit.panalsuite.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.panalbit.panalsuite.model.TicketFilter
 import com.panalbit.panalsuite.model.TicketPriority
 import com.panalbit.panalsuite.model.TicketStatus
 import com.panalbit.panalsuite.model.UserRole
@@ -30,15 +31,21 @@ class InboxViewModel : ViewModel() {
         )
 
         viewModelScope.launch {
-            val result = PanalSuiteRepository.loadTickets(forceRefresh)
+            var fromCache = false
+            val result = PanalSuiteRepository.loadTickets(forceRefresh) { fromCache = it }
 
             _uiState.value = result.fold(
                 onSuccess = { tickets ->
-                    _uiState.value.copy(tickets = tickets, isLoading = false)
+                    _uiState.value.copy(
+                        tickets = tickets,
+                        isLoading = false,
+                        isOffline = fromCache
+                    )
                 },
                 onFailure = { error ->
                     _uiState.value.copy(
                         isLoading = false,
+                        isOffline = false,
                         errorMessage = error.message ?: "No se pudo cargar la bandeja"
                     )
                 }
@@ -51,29 +58,41 @@ class InboxViewModel : ViewModel() {
     }
 
     fun onSearchChange(query: String) {
-        _uiState.value = _uiState.value.copy(filter = _uiState.value.filter.copy(searchQuery = query))
+        _uiState.value = _uiState.value.copy(
+            draftFilter = _uiState.value.draftFilter.copy(searchQuery = query)
+        )
     }
 
     fun toggleStatusFilter(status: TicketStatus) {
-        val current = _uiState.value.filter.status
+        val current = _uiState.value.draftFilter.status
         onStatusFilterChange(if (current == status) null else status)
     }
 
     fun onStatusFilterChange(status: TicketStatus?) {
-        _uiState.value = _uiState.value.copy(filter = _uiState.value.filter.copy(status = status))
+        _uiState.value = _uiState.value.copy(
+            draftFilter = _uiState.value.draftFilter.copy(status = status)
+        )
     }
 
     fun togglePriorityFilter(priority: TicketPriority) {
-        val current = _uiState.value.filter.priority
+        val current = _uiState.value.draftFilter.priority
         onPriorityFilterChange(if (current == priority) null else priority)
     }
 
     fun onPriorityFilterChange(priority: TicketPriority?) {
-        _uiState.value = _uiState.value.copy(filter = _uiState.value.filter.copy(priority = priority))
+        _uiState.value = _uiState.value.copy(
+            draftFilter = _uiState.value.draftFilter.copy(priority = priority)
+        )
+    }
+
+    /** Copia la selección de la interfaz al filtro que usa la lista visible. */
+    fun applyFilters() {
+        _uiState.value = _uiState.value.copy(filter = _uiState.value.draftFilter)
     }
 
     fun clearFilters() {
-        _uiState.value = _uiState.value.copy(filter = com.panalbit.panalsuite.model.TicketFilter())
+        val clean = TicketFilter()
+        _uiState.value = _uiState.value.copy(filter = clean, draftFilter = clean)
     }
 
     fun dismissError() {
