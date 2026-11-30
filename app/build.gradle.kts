@@ -13,6 +13,10 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0.0"
+
+        // Emulador: 10.0.2.2 apunta al localhost de la maquina.
+        // Dispositivo fisico: cambia 10.0.2.2 por la IP de tu PC en la red.
+        buildConfigField("String", "BACKEND_BASE_URL", "\"http://10.0.2.2:8080/api/\"")
     }
 
     buildTypes {
@@ -36,6 +40,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     composeOptions {
@@ -67,6 +72,10 @@ dependencies {
 
     // Almacenamiento local de las preferencias de la app
     implementation(libs.androidx.datastore.preferences)
+
+    // Cliente HTTP hacia el microservicio Spring Boot
+    implementation(libs.retrofit)
+    implementation(libs.retrofit.converter.scalars)
 
     debugImplementation(libs.androidx.ui.tooling)
 
